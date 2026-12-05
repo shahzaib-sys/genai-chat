@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GenAI Chat — No API Key</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2e;--panel2:#1a2540;--text:#edf2ff;--muted:#a8b4cc;--accent:#7c9cff;--border:#293653}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;display:flex;justify-content:center}
+.app{width:min(900px,100%);min-height:100vh;display:flex;flex-direction:column;padding:20px}
+header{display:flex;align-items:center;gap:12px;padding:12px 4px 18px;border-bottom:1px solid var(--border)}
+.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,#7895ff,#9a70e8);display:grid;place-items:center;font-size:22px}
+h1{font-size:19px;margin:0} .sub{font-size:12px;color:var(--muted)}
+.status{margin-left:auto;font-size:12px;color:var(--muted);text-align:right}
+main{flex:1;display:flex;flex-direction:column;gap:14px;padding:20px 0}
+.welcome{margin:auto;text-align:center;max-width:560px;padding:24px}
+.welcome h2{font-size:27px;margin:0 0 8px}.welcome p{color:var(--muted);margin:0 0 18px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.chip{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:20px;padding:8px 12px;cursor:pointer}
+.messages{display:flex;flex-direction:column;gap:14px}
+.msg{max-width:85%;padding:12px 15px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:#304575;border-bottom-right-radius:5px}
+.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--border);border-bottom-left-radius:5px}
+.label{font-size:11px;color:var(--muted);margin-bottom:4px}
+.composer{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:10px;display:flex;gap:10px;align-items:flex-end}
+textarea{flex:1;resize:vertical;min-height:48px;max-height:150px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;padding:10px}
+button{border:0;border-radius:12px;background:var(--accent);color:#071024;font-weight:700;padding:12px 16px;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:12px;color:var(--muted);text-align:center;margin:10px 0}
+.progress{height:5px;background:var(--panel2);border-radius:10px;overflow:hidden;margin-top:8px;display:none}
+.bar{height:100%;width:0;background:var(--accent);transition:width .2s}
+@media(max-width:600px){.app{padding:12px}.msg{max-width:94%}.status{max-width:125px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="logo">✦</div>
+  <div><h1>GenAI Chat</h1><div class="sub">A small AI model running in your browser</div></div>
+  <div class="status" id="status">Model not loaded</div>
+</header>
+<main>
+  <section class="welcome" id="welcome">
+    <h2>What would you like to explore?</h2>
+    <p>Ask a question in English or Urdu. The first message downloads the AI model to your browser.</p>
+    <div class="chips">
+      <button class="chip" data-prompt="Explain generative AI in simple words.">What is Generative AI?</button>
+      <button class="chip" data-prompt="Explain three basic cybersecurity safety tips.">Cybersecurity tips</button>
+      <button class="chip" data-prompt="Explain phishing and how to recognize it.">What is phishing?</button>
+    </div>
+  </section>
+  <section class="messages" id="messages" aria-live="polite"></section>
+</main>
+<div class="composer">
+  <textarea id="prompt" placeholder="Message GenAI Chat..." aria-label="Your message"></textarea>
+  <button id="send">Send</button>
+</div>
+<div class="progress" id="progress"><div class="bar" id="bar"></div></div>
+<div class="note">No API key required. Model files are downloaded from Hugging Face on first use. Performance depends on your device.</div>
+</div>
+<script type="module">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2';
+env.allowLocalModels = false;
+const statusEl=document.getElementById('status');
+const sendBtn=document.getElementById('send');
+const promptEl=document.getElementById('prompt');
+const messagesEl=document.getElementById('messages');
+const welcome=document.getElementById('welcome');
+const progress=document.getElementById('progress');
+const bar=document.getElementById('bar');
+let generator=null, busy=false;
+
+function addMessage(role,text){
+  welcome.style.display='none';
+  const wrap=document.createElement('div');
+  wrap.className='msg '+(role==='You'?'user':'bot');
+  const label=document.createElement('div');label.className='label';label.textContent=role;
+  const body=document.createElement('div');body.textContent=text;
+  wrap.append(label,body);messagesEl.appendChild(wrap);
+  wrap.scrollIntoView({behavior:'smooth',block:'end'});
+  return body;
+}
+async function loadModel(){
+  if(generator)return generator;
+  statusEl.textContent='Loading AI model…';
+  progress.style.display='block';
+  generator=await pipeline('text2text-generation','Xenova/flan-t5-small',{
+    progress_callback:(p)=>{
+      if(p.status==='progress' && typeof p.progress==='number'){
+        bar.style.width=Math.max(0,Math.min(100,p.progress))+'%';
+        statusEl.textContent='Downloading model… '+Math.round(p.progress)+'%';
+      } else if(p.status==='done'){bar.style.width='100%';}
+    }
+  });
+  statusEl.textContent='AI model ready';
+  progress.style.display='none';
+  return generator;
+}
+async function send(){
+  const question=promptEl.value.trim();
+  if(!question||busy)return;
+  promptEl.value='';
+  addMessage('You',question);
+  const answerBox=addMessage('GenAI','Loading the AI model and preparing an answer…');
+  busy=true;sendBtn.disabled=true;
+  try{
+    const ai=await loadModel();
+    answerBox.textContent='Thinking…';
+    const result=await ai('Answer helpfully and simply: '+question,{max_new_tokens:140});
+    answerBox.textContent=(result?.[0]?.generated_text||'Sorry, I could not generate an answer.').trim();
+  }catch(err){
+    generator=null;
+    answerBox.textContent='Could not load the model. Please check your internet connection, use an updated browser, and try again. Details: '+(err?.message||String(err));
+    statusEl.textContent='Model unavailable';
+  }finally{
+    busy=false;sendBtn.disabled=false;promptEl.focus();
+  }
+}
+sendBtn.addEventListener('click',send);
+promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
+document.querySelectorAll('[data-prompt]').forEach(b=>b.addEventListener('click',()=>{promptEl.value=b.dataset.prompt;send();}));
+</script>
+</body>
+</html>
